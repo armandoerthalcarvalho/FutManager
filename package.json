@@ -1,0 +1,11 @@
+{
+  "name": "futmanager-ultra-pro",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "node -e \"const http=require('http'),fs=require('fs'),path=require('path');const port=3000;http.createServer((req,res)=>{if(req.url==='/favicon.ico'){res.writeHead(204);return res.end();}const f=path.join(process.cwd(),'index.html');res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'});fs.createReadStream(f).pipe(res);}).listen(port,'0.0.0.0',()=>console.log('Dev server running on http://0.0.0.0:'+port));\"",
+    "start": "node -e \"const http=require('http'),fs=require('fs'),path=require('path');const port=3000;http.createServer((req,res)=>{if(req.url==='/favicon.ico'){res.writeHead(204);return res.end();}const f=path.join(process.cwd(),'index.html');res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});fs.createReadStream(f).pipe(res);}).listen(port,'0.0.0.0',()=>console.log('Server running on http://0.0.0.0:'+port));\"",
+    "build": "node -e \"const fs=require('fs');fs.mkdirSync('dist',{recursive:true});fs.copyFileSync('index.html','dist/index.html');console.log('Built dist/index.html');\"",
+    "lint": "node -e \"const fs=require('fs'),vm=require('vm');const html=fs.readFileSync('index.html','utf8');const m=html.match(/<script>([\\s\\S]*?)<\\/script>/);if(!m)throw new Error('No script tag found');new vm.Script(m[1]);console.log('Lint OK');\""
+  }
+}
