@@ -2547,9 +2547,10 @@
                                 <h3 id="dashboard-standings-title">Classificação da Divisão</h3>
                                 <span id="dashboard-div-label" style="font-size: 13px; color: var(--text-muted);">Série A</span>
                             </div>
-                            <div class="segmented" id="standings-mode-toggle" role="tablist" aria-label="Alternar classificação">
-                                <button class="seg-btn active" type="button" data-mode="division" onclick="setStandingsViewMode('division', this)">Minha Divisão</button>
-                                <button class="seg-btn" type="button" data-mode="global" onclick="setStandingsViewMode('global', this)">Ranking Geral (40)</button>
+                            <div class="segmented" id="standings-mode-toggle" role="tablist" aria-label="Alternar tabela e ranking de força">
+                                <button class="seg-btn active" type="button" data-mode="division" onclick="setStandingsViewMode('division', this)">Tabela</button>
+                                <button class="seg-btn" type="button" data-mode="power_div" onclick="setStandingsViewMode('power_div', this)">Força · Divisão</button>
+                                <button class="seg-btn" type="button" data-mode="power_all" onclick="setStandingsViewMode('power_all', this)">Força · Nacional</button>
                             </div>
                         </div>
                         <div class="table-wrap standings-scroll" id="dashboard-table-wrap">
@@ -3046,6 +3047,71 @@
                 });
             }
             return ranked;
+        }
+
+        function getTeamPowerEntry(team, liveUserStats = null) {
+            const isUser = team.id === userTeamId;
+            const uStats = isUser ? (liveUserStats || buildTeamContributionBreakdown()) : null;
+            const attack = isUser ? uStats.attack : (Number(team.baseAttack) || 50);
+            const defense = isUser ? uStats.defense : (Number(team.baseDefense) || 50);
+            const power = (attack + defense) / 2;
+            return {
+                team,
+                division: team.division,
+                divLetter: String.fromCharCode(64 + team.division),
+                attack,
+                defense,
+                power
+            };
+        }
+
+        function getPowerRankings(divisionFilter = null, liveUserStats = null) {
+            const uStats = liveUserStats || buildTeamContributionBreakdown();
+            const pool = divisionFilter == null
+                ? teams
+                : teams.filter(t => t.division === divisionFilter);
+            const entries = pool.map(t => getTeamPowerEntry(t, uStats));
+            entries.sort((a, b) =>
+                b.power - a.power ||
+                b.attack - a.attack ||
+                b.defense - a.defense ||
+                a.division - b.division ||
+                a.team.name.localeCompare(b.team.name, 'pt-BR')
+            );
+            return entries.map((entry, idx) => ({ ...entry, rank: idx + 1 }));
+        }
+
+        function getUserPowerRankingSnapshot(liveUserStats = null) {
+            const myTeam = teams.find(t => t.id === userTeamId);
+            const uStats = liveUserStats || buildTeamContributionBreakdown();
+            if (!myTeam) {
+                return {
+                    division: 3,
+                    divLetter: 'C',
+                    divPowerRank: 1,
+                    divTotal: 8,
+                    nationalPowerRank: 17,
+                    nationalTotal: 40,
+                    attack: uStats.attack,
+                    defense: uStats.defense,
+                    power: (uStats.attack + uStats.defense) / 2
+                };
+            }
+            const divPowerList = getPowerRankings(myTeam.division, uStats);
+            const nationalPowerList = getPowerRankings(null, uStats);
+            const divEntry = divPowerList.find(item => item.team.id === userTeamId);
+            const natEntry = nationalPowerList.find(item => item.team.id === userTeamId);
+            return {
+                division: myTeam.division,
+                divLetter: String.fromCharCode(64 + myTeam.division),
+                divPowerRank: divEntry ? divEntry.rank : 1,
+                divTotal: divPowerList.length || 8,
+                nationalPowerRank: natEntry ? natEntry.rank : 1,
+                nationalTotal: nationalPowerList.length || 40,
+                attack: uStats.attack,
+                defense: uStats.defense,
+                power: (uStats.attack + uStats.defense) / 2
+            };
         }
 
         function getUserRankingSnapshot() {
@@ -7417,6 +7483,8 @@ teams.forEach(t => {
             if (improvisedCount > 0) alerts.push(`<div style="color:var(--accent-warn); font-size:13px;"><strong>${improvisedCount}</strong> ${improvisedCount === 1 ? 'atleta improvisado' : 'atletas improvisados'} (-40% rendimento).</div>`);
             if (fatiguedCount > 0) alerts.push(`<div style="color:var(--accent-warn); font-size:13px;"><strong>${fatiguedCount}</strong> ${fatiguedCount === 1 ? 'titular desgastado' : 'titulares desgastados'} (&lt;45% energia).</div>`);
 
+            const powerRank = getUserPowerRankingSnapshot(statsForRender);
+
             sidebar.innerHTML = `
                 <div class="surface">
                     <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
@@ -7431,6 +7499,20 @@ teams.forEach(t => {
                         <div class="power-box">
                             <div class="power-box-label">Defesa Projetada</div>
                             <div class="power-box-val" style="color:var(--accent-blue);">${statsForRender.defense.toFixed(1)}</div>
+                        </div>
+                    </div>
+                    <div style="margin-top:12px; padding-top:12px; border-top:1px solid var(--border-subtle); display:flex; flex-direction:column; gap:6px; font-size:13px;">
+                        <div style="display:flex; justify-content:space-between; gap:8px;">
+                            <span style="color:var(--text-muted);">Ranking de Força (Série ${powerRank.divLetter})</span>
+                            <strong class="num" style="color:var(--text-main);">${powerRank.divPowerRank}º / ${powerRank.divTotal}</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; gap:8px;">
+                            <span style="color:var(--text-muted);">Ranking Nacional de Força</span>
+                            <strong class="num" style="color:var(--accent-blue);">#${powerRank.nationalPowerRank} / ${powerRank.nationalTotal}</strong>
+                        </div>
+                        <div style="display:flex; justify-content:space-between; gap:8px;">
+                            <span style="color:var(--text-muted);">Força Média Titular</span>
+                            <strong class="num" style="color:var(--accent-green);">${powerRank.power.toFixed(1)}</strong>
                         </div>
                     </div>
                     <div style="margin-top:14px; display:flex; flex-direction:column; gap:6px; font-size:13px;">
@@ -8172,7 +8254,8 @@ teams.forEach(t => {
         }
 
         function setStandingsViewMode(mode, btn) {
-            standingsViewMode = mode === 'global' ? 'global' : 'division';
+            const validModes = ['division', 'power_div', 'power_all'];
+            standingsViewMode = validModes.includes(mode) ? mode : 'division';
             document.querySelectorAll('#standings-mode-toggle .seg-btn').forEach(b => {
                 b.classList.toggle('active', b.getAttribute('data-mode') === standingsViewMode);
             });
@@ -8183,41 +8266,82 @@ teams.forEach(t => {
             const myTeam = teams.find(t => t.id === userTeamId);
             if (!myTeam) return;
             const ranking = getUserRankingSnapshot();
+            const powerSnap = getUserPowerRankingSnapshot();
             const titleEl = document.getElementById('dashboard-standings-title');
             const labelEl = document.getElementById('dashboard-div-label');
             const legendEl = document.getElementById('dashboard-table-legend');
+            const thead = document.querySelector('#dashboard-table thead');
             const tbody = document.querySelector('#dashboard-table tbody');
             if (!tbody) return;
 
+            document.querySelectorAll('#standings-mode-toggle .seg-btn').forEach(b => {
+                b.classList.toggle('active', b.getAttribute('data-mode') === standingsViewMode);
+            });
+
             tbody.innerHTML = '';
 
-            if (standingsViewMode === 'global') {
-                if (titleEl) titleEl.innerText = 'Ranking Geral do País';
-                if (labelEl) labelEl.innerText = `Sua posição geral: #${ranking.globalRank} de ${ranking.globalTotal} clubes · Série ${ranking.divLetter}`;
+            if (standingsViewMode === 'power_div' || standingsViewMode === 'power_all') {
+                const isAll = standingsViewMode === 'power_all';
+                if (titleEl) {
+                    titleEl.innerText = isAll
+                        ? 'Ranking Nacional de Força Titular'
+                        : `Ranking de Força · Série ${powerSnap.divLetter}`;
+                }
+                if (labelEl) {
+                    labelEl.innerText = isAll
+                        ? `Seu time titular: #${powerSnap.nationalPowerRank} de ${powerSnap.nationalTotal} clubes · Força ${powerSnap.power.toFixed(1)} (${powerSnap.divPowerRank}º/${powerSnap.divTotal} na Série ${powerSnap.divLetter})`
+                        : `Seu time titular: ${powerSnap.divPowerRank}º de ${powerSnap.divTotal} na Série ${powerSnap.divLetter} · #${powerSnap.nationalPowerRank}/${powerSnap.nationalTotal} no país`;
+                }
+                if (thead) {
+                    thead.innerHTML = `
+                        <tr>
+                            <th style="width: 58px;">Pos</th>
+                            <th>Clube</th>
+                            <th class="num">ATA</th>
+                            <th class="num">DEF</th>
+                            <th class="num">Força</th>
+                            <th class="num">${isAll ? 'Div' : 'Pts'}</th>
+                        </tr>`;
+                }
                 if (legendEl) {
                     legendEl.innerHTML = `
-                        <span class="legend-item"><span class="zone-marker zone-marker-prom"></span> G2 da Divisão</span>
-                        <span class="legend-item"><span class="zone-marker zone-marker-releg"></span> Z2 da Divisão</span>
+                        <span class="legend-item">Ordenado pela força média (ATA + DEF) / 2 da escalação titular atual</span>
                     `;
                 }
-                const globalRows = getGlobalStandings();
-                globalRows.forEach(item => {
-                    const markerClass = item.divRank <= 2 ? 'zone-marker-prom' : (item.divRank >= 7 ? 'zone-marker-releg' : 'zone-marker-mid');
+
+                const rows = getPowerRankings(isAll ? null : myTeam.division);
+                rows.forEach(item => {
                     const isMe = item.team.id === userTeamId ? 'tr-user' : '';
+                    const markerClass = item.rank <= 2 ? 'zone-marker-prom' : ((!isAll && item.rank >= 7) ? 'zone-marker-releg' : 'zone-marker-mid');
+                    const clubCell = isAll
+                        ? `<span class="div-tag-inline">S${item.divLetter}</span>${escapeMatchHtml(item.team.name)}`
+                        : escapeMatchHtml(item.team.name);
+                    const lastCol = isAll ? `Série ${item.divLetter}` : item.team.points;
                     tbody.innerHTML += `
                         <tr class="${isMe}">
-                            <td><span class="rank-cell"><span class="zone-marker ${markerClass}"></span>#${item.globalRank}</span></td>
-                            <td><span class="div-tag-inline">S${item.divLetter}</span>${escapeMatchHtml(item.team.name)}</td>
-                            <td class="num"><strong>${item.team.points}</strong></td>
-                            <td class="num">${item.team.wins}</td>
-                            <td class="num">${item.team.draws}</td>
-                            <td class="num">${item.team.losses}</td>
-                            <td class="num">${item.team.gd > 0 ? '+' + item.team.gd : item.team.gd}</td>
+                            <td><span class="rank-cell"><span class="zone-marker ${markerClass}"></span>${isAll ? '#' + item.rank : item.rank + 'º'}</span></td>
+                            <td>${clubCell}</td>
+                            <td class="num" style="color:var(--accent-green);">${item.attack.toFixed(1)}</td>
+                            <td class="num" style="color:var(--accent-blue);">${item.defense.toFixed(1)}</td>
+                            <td class="num"><strong>${item.power.toFixed(1)}</strong></td>
+                            <td class="num" style="color:var(--text-muted);">${lastCol}</td>
                         </tr>`;
                 });
             } else {
                 if (titleEl) titleEl.innerText = 'Classificação da Divisão';
-                if (labelEl) labelEl.innerText = `Série ${ranking.divLetter} · #${ranking.globalRank}/${ranking.globalTotal} no ranking geral`;
+                if (labelEl) labelEl.innerText = `Série ${ranking.divLetter} (Desempenho) · Força titular: ${powerSnap.divPowerRank}º/${powerSnap.divTotal} na divisão · #${powerSnap.nationalPowerRank}/${powerSnap.nationalTotal} no país`;
+                if (thead) {
+                    thead.innerHTML = `
+                        <tr>
+                            <th style="width: 56px;">Pos</th>
+                            <th>Clube</th>
+                            <th class="num">Pts</th>
+                            <th class="num">V</th>
+                            <th class="num">E</th>
+                            <th class="num">D</th>
+                            <th class="num">SG</th>
+                        </tr>`;
+                }
                 if (legendEl) {
                     legendEl.innerHTML = `
                         <span class="legend-item"><span class="zone-marker zone-marker-prom"></span> Acesso / Título (1º–2º)</span>
@@ -8423,6 +8547,7 @@ teams.forEach(t => {
         function buildBoardDirective() {
             const myTeam = teams.find(t => t.id === userTeamId);
             const ranking = getUserRankingSnapshot();
+            const powerSnap = getUserPowerRankingSnapshot();
             const payroll = getPayrollBreakdown().total;
             const runwayRounds = payroll > 0 ? Math.floor(finances.cash / payroll) : 99;
             const winsRecent = userFormHistory.filter(f => f === 'W').length;
@@ -8450,7 +8575,7 @@ teams.forEach(t => {
                 mood = 'good';
                 headline = ranking.division === 1 ? 'Campanha digna de título nacional' : 'Ritmo firme rumo ao acesso';
                 sportingText = pickVariant([
-                    `A presidência acompanha com entusiasmo a ${ranking.divRank}ª colocação na Série ${ranking.divLetter} (#${ranking.globalRank} do país). O trabalho em campo devolveu protagonismo ao ${identity.name}.`,
+                    `A presidência acompanha com entusiasmo a ${ranking.divRank}ª colocação na Série ${ranking.divLetter}, sustentada pela ${powerSnap.divPowerRank}ª força titular da divisão (#${powerSnap.nationalPowerRank} do país).`,
                     `Ocupar o ${ranking.divRank}º lugar nesta altura da temporada coloca o ${identity.name} exatamente onde o conselho planejou. Manter a regularidade nas próximas rodadas será decisivo.`,
                     `Os resultados recentes confirmam a maturidade do elenco na Série ${ranking.divLetter}. Com ${ranking.points} pontos e saldo ${ranking.gd >= 0 ? '+' + ranking.gd : ranking.gd}, a torcida já sente o cheiro de conquista.`
                 ]);
@@ -8466,14 +8591,14 @@ teams.forEach(t => {
                 headline = 'Crise esportiva e financeira exige resposta imediata';
                 sportingText = pickVariant([
                     `O conselho realizou reunião extraordinária: a ${ranking.divRank}ª colocação na Série ${ranking.divLetter} somada ao caixa pressionado coloca o planejamento sob forte escrutínio.`,
-                    `Estar na zona de rebaixamento (#${ranking.globalRank} geral) sem margem financeira exige decisões firmes. Ajuste o Plano de Jogo, recupere pontos em casa e controle a folha.`
+                    `Estar na zona de rebaixamento com a ${powerSnap.divPowerRank}ª força titular da divisão (#${powerSnap.nationalPowerRank} nacional) e sem margem financeira exige decisões firmes no Plano de Jogo e na folha.`
                 ]);
             } else if (isBottom2) {
                 mood = 'danger';
                 headline = 'Pressão crescente por reação na tabela';
                 sportingText = pickVariant([
                     `A ${ranking.divRank}ª posição na Série ${ranking.divLetter} está abaixo do padrão aceitável para o ${identity.name}. A diretoria espera uma resposta competitiva imediata nas próximas rodadas.`,
-                    `Embora o caixa ainda dê fôlego para trabalhar, a permanência na zona de rebaixamento incomoda o conselho. Avalie reforços pontuais ou mudanças no Plano de Jogo.`,
+                    `Embora o caixa ainda dê fôlego para trabalhar, a permanência na zona de rebaixamento incomoda o conselho. Avalie reforços para subir no ranking de força (${powerSnap.divPowerRank}º/${powerSnap.divTotal}) ou ajustes no Plano de Jogo.`,
                     `A sequência recente ligou o sinal de alerta nos bastidores. Precisamos transformar o mando de campo em vitórias para sair do Z2 o quanto antes.`
                 ]);
             } else if (isMid && lossesRecent >= 2) {
@@ -8487,14 +8612,14 @@ teams.forEach(t => {
                 mood = 'info';
                 headline = 'Evolução consistente e ambiente positivo';
                 sportingText = pickVariant([
-                    `A boa sequência recente aproximou o ${identity.name} da parte superior da Série ${ranking.divLetter} (${ranking.divRank}º lugar, #${ranking.globalRank} no país). Siga acelerando.`,
+                    `A boa sequência recente aproximou o ${identity.name} da parte superior da Série ${ranking.divLetter} (${ranking.divRank}º na tabela, com a ${powerSnap.divPowerRank}ª força titular da divisão). Siga acelerando.`,
                     `Os bastidores estão satisfeitos com a curva ascendente da equipe. Com foco nos detalhes táticos, o G2 está ao alcance.`
                 ]);
             } else {
                 mood = cashCritical ? 'warn' : 'info';
                 headline = 'Temporada sob avaliação equilibrada';
                 sportingText = pickVariant([
-                    `O ${identity.name} ocupa a ${ranking.divRank}ª colocação da Série ${ranking.divLetter} (#${ranking.globalRank} no ranking nacional). Há espaço claro para crescer na tabela nesta reta de temporada.`,
+                    `O ${identity.name} ocupa a ${ranking.divRank}ª colocação da Série ${ranking.divLetter} com a ${powerSnap.divPowerRank}ª força titular da divisão (#${powerSnap.nationalPowerRank} no país). Há espaço claro para crescer nesta reta de temporada.`,
                     `A campanha atual mantém o clube estável na Série ${ranking.divLetter}, mas a diretoria deseja ver ambição para disputar as vagas de acesso.`,
                     `O conselho avalia o desempenho como dentro do esperado até a Rodada ${currentRound}. Pequenos ajustes de escalação e plano de jogo podem destravar o salto de qualidade.`
                 ]);
@@ -8523,10 +8648,10 @@ teams.forEach(t => {
             }
 
             const targetText = ranking.division === 1
-                ? 'Brigar pelo título da Série A e permanecer entre os líderes do ranking nacional.'
+                ? 'Brigar pelo título da Série A e consolidar o time titular entre as maiores forças do país.'
                 : `Conquistar o acesso à Série ${String.fromCharCode(64 + ranking.division - 1)} (terminar entre 1º e 2º na Série ${ranking.divLetter}).`;
 
-            return { mood, headline, sportingText, financialText, targetText, ranking, runwayRounds, payroll };
+            return { mood, headline, sportingText, financialText, targetText, ranking, powerSnap, runwayRounds, payroll };
         }
 
         function renderBoardView() {
@@ -8541,14 +8666,14 @@ teams.forEach(t => {
             container.innerHTML = `
                 <div class="kpi-grid-3">
                     <div class="kpi-card-flat">
-                        <span class="kpi-label">Classificação na Divisão</span>
+                        <span class="kpi-label">Classificação (Desempenho)</span>
                         <span class="kpi-value num">${directive.ranking.divRank}º <span style="font-size:15px; color:var(--text-muted); font-weight:500;">/ ${directive.ranking.divTotal}</span></span>
-                        <span class="kpi-sub">Série ${directive.ranking.divLetter} · ${directive.ranking.points} pontos</span>
+                        <span class="kpi-sub">Série ${directive.ranking.divLetter} · ${directive.ranking.points} pontos · SG ${directive.ranking.gd >= 0 ? '+' + directive.ranking.gd : directive.ranking.gd}</span>
                     </div>
                     <div class="kpi-card-flat">
-                        <span class="kpi-label">Ranking Nacional</span>
-                        <span class="kpi-value num" style="color:var(--accent-blue);">#${directive.ranking.globalRank} <span style="font-size:15px; color:var(--text-muted); font-weight:500;">/ ${directive.ranking.globalTotal}</span></span>
-                        <span class="kpi-sub">Posição entre todas as 5 divisões</span>
+                        <span class="kpi-label">Ranking de Força Titular</span>
+                        <span class="kpi-value num" style="color:var(--accent-blue);">#${directive.powerSnap.nationalPowerRank} <span style="font-size:15px; color:var(--text-muted); font-weight:500;">/ ${directive.powerSnap.nationalTotal}</span></span>
+                        <span class="kpi-sub">${directive.powerSnap.divPowerRank}º/${directive.powerSnap.divTotal} na Série ${directive.powerSnap.divLetter} · Força ${directive.powerSnap.power.toFixed(1)}</span>
                     </div>
                     <div class="kpi-card-flat">
                         <span class="kpi-label">Clima da Presidência</span>
@@ -8904,6 +9029,7 @@ teams.forEach(t => {
             const occupancy = Math.round(Math.min(finances.fans, finances.stadiumCapacity) / Math.max(1, finances.stadiumCapacity) * 100);
             const payroll = calculatePayroll();
             const stats = buildTeamContributionBreakdown();
+            const powerSnap = getUserPowerRankingSnapshot(stats);
 
             el.innerHTML = `
                 <div class="kpi-cell">
@@ -8917,14 +9043,14 @@ teams.forEach(t => {
                     <span class="kpi-sub num">Folha: $ ${fmtNum(payroll)}/rodada</span>
                 </div>
                 <div class="kpi-cell">
-                    <span class="kpi-label">Posição · Divisão e Geral</span>
+                    <span class="kpi-label">Tabela (Desempenho)</span>
                     <span class="kpi-value">${ranking.divRank}º <span style="font-size:15px; color:var(--text-muted); font-weight:500;">/ ${ranking.divTotal}</span></span>
-                    <span class="kpi-sub num">#${ranking.globalRank}/${ranking.globalTotal} Geral · Série ${ranking.divLetter} · ${ranking.points} pts</span>
+                    <span class="kpi-sub num">Série ${ranking.divLetter} · ${ranking.points} pts · SG ${ranking.gd >= 0 ? '+' + ranking.gd : ranking.gd}</span>
                 </div>
                 <div class="kpi-cell">
-                    <span class="kpi-label">Força da Escalação</span>
+                    <span class="kpi-label">Força Titular · Ranking</span>
                     <span class="kpi-value num" style="font-size:21px;"><span style="color:var(--accent-green);">${stats.attack.toFixed(0)}</span> <span style="color:var(--text-faint); font-weight:400;">/</span> <span style="color:var(--accent-blue);">${stats.defense.toFixed(0)}</span></span>
-                    <span class="kpi-sub">ATA / DEF · ${currentFormation}</span>
+                    <span class="kpi-sub num">${powerSnap.divPowerRank}º/${powerSnap.divTotal} na Série ${powerSnap.divLetter} · #${powerSnap.nationalPowerRank}/${powerSnap.nationalTotal} Nacional</span>
                 </div>
             `;
         }
@@ -8937,11 +9063,12 @@ teams.forEach(t => {
                 if (!myTeam) return;
                 const identity = getClubIdentity();
                 const ranking = getUserRankingSnapshot();
+                const powerSnap = getUserPowerRankingSnapshot();
                 const divLetter = ranking.divLetter;
 
                 document.getElementById('hud-club').innerText = identity.name;
                 document.getElementById('hud-season').innerText = currentSeason;
-                document.getElementById('hud-div').innerText = `Série ${divLetter} (${ranking.divRank}º · #${ranking.globalRank})`;
+                document.getElementById('hud-div').innerText = `Série ${divLetter} (${ranking.divRank}º · Força #${powerSnap.nationalPowerRank})`;
                 const cashElement = document.getElementById('hud-cash');
                 cashElement.textContent = `$ ${fmtNum(finances.cash)}`;
                 cashElement.style.color = finances.cash > 0 ? "var(--accent-green)" : (finances.cash < 0 ? "var(--accent-red)" : "var(--text-muted)");
@@ -8953,7 +9080,10 @@ teams.forEach(t => {
                 const sideName = document.getElementById('sidebar-club-name');
                 if (sideName) sideName.innerText = identity.name;
                 const sideMeta = document.getElementById('sidebar-club-meta');
-                if (sideMeta) sideMeta.innerText = `Série ${divLetter} · #${ranking.globalRank}/${ranking.globalTotal} · T${currentSeason}`;
+                if (sideMeta) {
+                    sideMeta.innerText = `Série ${divLetter} · ${powerSnap.divPowerRank}º/${powerSnap.divTotal} · #${powerSnap.nationalPowerRank}/${powerSnap.nationalTotal}`;
+                    sideMeta.title = `Ranking de Força Titular: ${powerSnap.divPowerRank}º/${powerSnap.divTotal} na Série ${divLetter} · #${powerSnap.nationalPowerRank}/${powerSnap.nationalTotal} Nacional`;
+                }
 
                 const staffCountEl = document.getElementById('nav-staff-count');
                 if (staffCountEl) staffCountEl.innerText = `${Object.values(staff).filter(Boolean).length}/5`;
